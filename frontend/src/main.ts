@@ -183,7 +183,7 @@ async function loadStations(opts: { fit?: boolean } = {}): Promise<void> {
     const date = c.data_date ? new Date(c.data_date).toLocaleDateString() : "unknown date";
     dates.push(sel.length > 1 ? `${c.name} ${date}` : `data of ${date}`);
     if (res.value.outdated) warnings.push(`${c.name}: using saved data, download failed`);
-    else if (c.stale) warnings.push(`${c.name}: source unreachable at last update`);
+    else if (c.stale) warnings.push(`${c.name}: data could not be updated`);
   });
 
   current = { fuel: state.fuel, service: state.service, rows, stats: computeStats(rows.map((r) => r.price)) };

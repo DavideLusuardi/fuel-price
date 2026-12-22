@@ -59,7 +59,8 @@ npm run dev    # http://localhost:5173
 
 Notes:
 - GitHub pauses scheduled workflows in repositories with no activity for 60 days. Re-enable the workflow from the Actions tab, or push a commit.
-- If a source is down during a build, the previous published data for that country is republished and marked stale. The app shows a warning for it.
+- If a source is down during a build, the previous published data for that country is republished and marked stale. The app shows a warning for it. An empty answer, or data older than what is already published, counts as a failure too.
+- When a country's data can't be updated, the workflow opens a GitHub issue labelled `stale-data` with the error, assigned to the repository owner, so GitHub sends a notification. There is one issue per country and outage. It is closed automatically when the source works again (`.github/scripts/notify-stale.sh`). If the whole build fails, GitHub reports the failed run itself.
 
 ## Tests
 
@@ -157,7 +158,8 @@ About 50 branded product names, the same in both sources, are mapped to categori
 
 ## Spain data notes
 
-- Source: `https://sedeaplicaciones.minetur.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/` ([datos.gob.es](https://datos.gob.es/en/catalogo/e05068001-precio-de-carburantes-en-las-gasolineras-espanolas)). One request returns every station (about 12 MB, about 10 s). The ministry refreshes it every half hour. The server sometimes drops connections, so a failed download is retried once.
+- Source: `https://energia.serviciosmin.gob.es/ServiciosRESTCarburantes/PreciosCarburantes/EstacionesTerrestres/` ([datos.gob.es](https://datos.gob.es/en/catalogo/e05068001-precio-de-carburantes-en-las-gasolineras-espanolas)). One request returns every station (about 12 MB). The ministry refreshes it every half hour. The server sometimes drops connections, so a failed download is retried once. The same service used to be read from `sedeaplicaciones.minetur.gob.es`, which has answered 503 since December 2026.
+- The live list can be empty although the service answers "OK" (seen in December 2026). The plugin then uses the latest daily file, `EstacionesTerrestresHist/dd-mm-yyyy`, which goes up to yesterday, so prices are about a day old. The build log says when this happens.
 - `Fecha` gives the data date. There are no per-price dates, so the build records `seen_since` as for Slovenia and Croatia.
 - Numbers use a decimal comma. A few stations have `0,000000` coordinates (skipped) or latitude and longitude swapped (fixed by value range). The Canary Islands, Ceuta and Melilla are included. Their lower taxes give lower prices, which outlier detection handles because it compares only nearby stations.
 - Petrol goes by octane: 95 (E5, E10 and "95 E5 Premium") is `petrol`, 98 is `premium_petrol`. `Gasoleo Premium` is premium diesel, `Diésel Renovable` is HVO, and biogas is CNG or LNG. E25, E85, renewable petrol, bioethanol and biodiesel go to "other". Agricultural diesel (`Gasoleo B`), AdBlue, hydrogen, methanol and ammonia are dropped.
