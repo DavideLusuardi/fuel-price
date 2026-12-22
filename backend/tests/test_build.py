@@ -94,6 +94,26 @@ async def test_build_republishes_previous_data_when_source_fails(tmp_path):
     assert (out / "zz.json").read_bytes() == (prev_dir / "zz.json").read_bytes()
 
 
+async def test_build_treats_an_empty_result_as_a_failure(tmp_path):
+    prev_dir, out = tmp_path / "prev", tmp_path / "out"
+    await build(prev_dir, {"zz": FakePlugin()})
+    meta = await build(out, {"zz": FakePlugin(Dataset(stations=[], fetched_at=NOW))}, previous=str(prev_dir))
+    [entry] = meta["countries"]
+    assert entry["stale"] is True and "no stations" in entry["error"]
+    assert entry["station_count"] == 3
+
+
+async def test_build_does_not_replace_newer_data_with_older(tmp_path):
+    prev_dir, out = tmp_path / "prev", tmp_path / "out"
+    await build(prev_dir, {"zz": FakePlugin()})
+    older = make_dataset()
+    older.data_date -= timedelta(days=1)
+    meta = await build(out, {"zz": FakePlugin(older)}, previous=str(prev_dir))
+    [entry] = meta["countries"]
+    assert entry["stale"] is True and "older" in entry["error"]
+    assert entry["data_date"] == make_dataset().data_date.isoformat()
+
+
 async def test_build_without_any_data_lists_country_as_unavailable(tmp_path):
     meta = await build(tmp_path, {"zz": FakePlugin(fail=True)})
     [entry] = meta["countries"]

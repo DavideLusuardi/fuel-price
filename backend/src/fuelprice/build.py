@@ -92,6 +92,11 @@ async def build_country(
     stale, error = False, None
     try:
         dataset = await plugin.fetch(client)
+        # Some sources answer "OK" with an empty list while they are broken.
+        if not dataset.stations:
+            raise ValueError("source returned no stations")
+        if prev and prev.data_date and dataset.data_date and dataset.data_date < prev.data_date:
+            raise ValueError(f"source data ({dataset.data_date}) is older than published data ({prev.data_date})")
         apply_history(dataset, prev)
         log.info("[%s] fetched %d stations", plugin.code, len(dataset.stations))
     except Exception as exc:

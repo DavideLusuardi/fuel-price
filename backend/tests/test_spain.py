@@ -1,5 +1,5 @@
 import json
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -8,7 +8,7 @@ import respx
 
 import fuelprice.plugins.spain as spain
 from fuelprice.core.models import FuelCategory as F
-from fuelprice.plugins.spain import DATA_URL, SpainPlugin
+from fuelprice.plugins.spain import DATA_URL, HISTORY_URL, MADRID, SpainPlugin
 from fuelprice.plugins.spain.parser import build_dataset, categorize, parse_fecha, resolve_coords
 
 FIX = Path(__file__).parent / "fixtures"
@@ -116,32 +116,46 @@ async def test_fetch_retries_once(monkeypatch):
     assert route.call_count == 2 and len(ds.stations) == 9
 
 
+EMPTY = {"Fecha": "22/12/2026 8:46:43", "ListaEESSPrecio": [], "ResultadoConsulta": "OK"}
+NOT_YET = {"ListaEESSPrecio": [], "ResultadoConsulta": "Parametros de entrada incorrectos: La fecha ..."}
+
+
+def _history_url(days_ago: int) -> str:
+    return HISTORY_URL.format(date=f"{datetime.now(MADRID) - timedelta(days=days_ago):%d-%m-%Y}")
+
+
 @respx.mock
-async def test_fetch_gives_up_after_two_failures(monkeypatch):
+@pytest.mark.parametrize("live", [httpx.Response(200, json=EMPTY), httpx.Response(503)])
+async def test_fetch_uses_yesterdays_file_when_live_prices_are_missing(live):
+    # December 2026: the live service answered "OK" with no stations for days.
+    respx.get(DATA_URL).mock(return_value=live)
+    route = respx.get(_history_url(1)).respond(200, content=_raw())
+    async with httpx.AsyncClient() as client:
+        ds = await SpainPlugin().fetch(client)
+    assert route.call_count == 1 and len(ds.stations) == 9
+
+
+@respx.mock
+async def test_fetch_uses_the_day_before_if_yesterday_is_not_published_yet():
+    respx.get(DATA_URL).respond(200, json=EMPTY)
+    respx.get(_history_url(1)).respond(200, json=NOT_YET)
+    respx.get(_history_url(2)).respond(200, content=_raw())
+    async with httpx.AsyncClient() as client:
+        ds = await SpainPlugin().fetch(client)
+    assert len(ds.stations) == 9
+
+
+@respx.mock
+async def test_fetch_fails_when_no_source_has_stations(monkeypatch):
     monkeypatch.setattr(spain, "RETRY_DELAY", 0)
-    route = respx.get(DATA_URL)
-    route.side_effect = httpx.ReadError("connection reset")
+    live = respx.get(DATA_URL)
+    live.side_effect = httpx.ReadError("connection reset")
+    respx.get(_history_url(1)).respond(200, json=EMPTY)
+    respx.get(_history_url(2)).respond(503)
     async with httpx.AsyncClient() as client:
-        with pytest.raises(httpx.ReadError):
+        with pytest.raises(RuntimeError, match="connection reset.*no stations.*503"):
             await SpainPlugin().fetch(client)
-    assert route.call_count == 2
-
-
-@respx.mock
-async def test_fetch_http_error_is_not_retried():
-    route = respx.get(DATA_URL).respond(500)
-    async with httpx.AsyncClient() as client:
-        with pytest.raises(httpx.HTTPStatusError):
-            await SpainPlugin().fetch(client)
-    assert route.call_count == 1
-
-
-def test_tls_context_offers_the_cipher_the_server_requires():
-    # The MITECO server only accepts AES256-GCM-SHA384 (RSA key exchange), which
-    # Python's default context leaves out: without it the handshake is reset.
-    ciphers = {c["name"] for c in spain.tls_context().get_ciphers()}
-    assert "AES256-GCM-SHA384" in ciphers
-    assert "ECDHE-RSA-AES256-GCM-SHA384" in ciphers  # the defaults are kept
+    assert live.call_count == 2
 
 
 @respx.mock

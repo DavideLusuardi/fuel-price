@@ -23,6 +23,8 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      stale: ${{ steps.stale.outputs.stale }}
     steps:
       - uses: actions/checkout@v4
 
@@ -43,6 +45,12 @@ jobs:
           uv run --frozen fuelprice-build
           --out ../frontend/public/data
           --previous "${{ steps.pages.outputs.base_url }}/data"
+
+      - name: List countries that could not be updated
+        id: stale
+        run: |
+          stale=$(jq -c '[.countries[] | select(.stale) | {code, name, error, fetched_at}]' frontend/public/data/meta.json)
+          echo "stale=$stale" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-node@v4
         with:
@@ -69,3 +77,20 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  # Opens an issue per country whose data could not be updated, closes it on recovery.
+  notify:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash .github/scripts/notify-stale.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          STALE: ${{ needs.build.outputs.stale }}
